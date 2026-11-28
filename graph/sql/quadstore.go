@@ -512,6 +512,14 @@ func (qs *QuadStore) ApplyDeltas(in []graph.Delta, opts graph.IgnoreOpts) error 
 
 func (qs *QuadStore) Quad(val graph.Ref) (quad.Quad, error) {
 	h := val.(QuadHashes)
+	if qs.flavor.NodeLookupBatchSize > 0 {
+		vals, err := qs.ValuesOf(context.Background(), []graph.Ref{h.Subject, h.Predicate, h.Object, h.Label})
+		if err == nil {
+			return quad.Quad{Subject: vals[0], Predicate: vals[1], Object: vals[2], Label: vals[3]}, nil
+		}
+		// Retain the first failing direction and any values decoded before it.
+	}
+
 	var q quad.Quad
 	var err error
 	q.Subject, err = qs.NameOf(h.Get(quad.Subject))
@@ -614,42 +622,47 @@ func (nt NullTime) Value() (driver.Value, error) {
 	return nt.Time, nil
 }
 
+const nodeValueSelect = "value, value_string, datatype, language, iri, bnode, value_int, value_bool, value_float, value_time"
+
 func (qs *QuadStore) NameOf(v graph.Ref) (quad.Value, error) {
-	if v == nil {
-		return nil, nil
-	} else if v, ok := v.(refs.PreFetchedValue); ok {
-		return v.NameOf(), nil
+	return qs.nameOf(context.Background(), v)
+}
+
+func (qs *QuadStore) nameOf(ctx context.Context, v graph.Ref) (quad.Value, error) {
+	hash, val, err := nodeLookupRef(v)
+	if err != nil || !hash.Valid() {
+		return val, err
 	}
-	var hash NodeHash
-	switch h := v.(type) {
+	if cached, ok := qs.ids.Get(string(hash.ValueHash[:])); ok {
+		return cached.(quad.Value), nil
+	}
+	query := "SELECT " + nodeValueSelect + " FROM nodes WHERE hash = " + qs.flavor.Placeholder(1) + " LIMIT 1;"
+	val, err = qs.scanNodeValue(qs.db.QueryRowContext(ctx, query, hash.SQLValue()), nil)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err == nil && val != nil {
+		qs.ids.Put(string(hash.ValueHash[:]), val)
+	}
+	return val, err
+}
+
+func nodeLookupRef(v graph.Ref) (NodeHash, quad.Value, error) {
+	switch v := v.(type) {
+	case nil:
+		return NodeHash{}, nil, nil
 	case refs.PreFetchedValue:
-		return h.NameOf(), nil
+		return NodeHash{}, v.NameOf(), nil
 	case NodeHash:
-		hash = h
+		return v, nil, nil
 	case refs.ValueHash:
-		hash = NodeHash{h}
+		return NodeHash{v}, nil, nil
 	default:
-		return nil, fmt.Errorf("unexpected token: %T", v)
+		return NodeHash{}, nil, fmt.Errorf("unexpected token: %T", v)
 	}
-	if !hash.Valid() {
-		return nil, nil
-	}
-	if val, ok := qs.ids.Get(hash.String()); ok {
-		return val.(quad.Value), nil
-	}
-	query := `SELECT
-		value,
-		value_string,
-		datatype,
-		language,
-		iri,
-		bnode,
-		value_int,
-		value_bool,
-		value_float,
-		value_time
-	FROM nodes WHERE hash = ` + qs.flavor.Placeholder(1) + ` LIMIT 1;`
-	c := qs.db.QueryRow(query, hash.SQLValue())
+}
+
+func (qs *QuadStore) scanNodeValue(row interface{ Scan(...any) error }, hash *NodeHash) (quad.Value, error) {
 	var (
 		data        []byte
 		str         sql.NullString
@@ -677,21 +690,16 @@ func (qs *QuadStore) NameOf(v graph.Ref) (quad.Value, error) {
 		vtimeTime = &vtimeStd.Time
 		vtimeValid = &vtimeStd.Valid
 	}
-	if err := c.Scan(
-		&data,
-		&str,
-		&typ,
-		&lang,
-		&iri,
-		&bnode,
-		&vint,
-		&vbool,
-		&vfloat,
-		vtimeScan,
-	); err != nil {
-		if err != sql.ErrNoRows {
-			return nil, fmt.Errorf("error executing value lookup: %w", err)
+	dest := [...]any{hash, &data, &str, &typ, &lang, &iri, &bnode, &vint, &vbool, &vfloat, vtimeScan}
+	args := dest[:]
+	if hash == nil {
+		args = args[1:]
+	}
+	if err := row.Scan(args...); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, err
 		}
+		return nil, fmt.Errorf("error executing value lookup: %w", err)
 	}
 	var val quad.Value
 	if str.Valid {
@@ -726,9 +734,6 @@ func (qs *QuadStore) NameOf(v graph.Ref) (quad.Value, error) {
 			return nil, fmt.Errorf("unmarshal value: %w", err)
 		}
 		val = qv
-	}
-	if val != nil {
-		qs.ids.Put(hash.String(), val)
 	}
 	return val, nil
 }
