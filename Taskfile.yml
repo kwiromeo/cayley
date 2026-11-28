@@ -1,0 +1,41 @@
+version: '3'
+
+vars:
+  GOVULNCHECK_VERSION: v1.10.0
+
+tasks:
+  build:
+    desc: Build the Cayley CLI
+    cmds:
+      - go build ./cmd/cayley
+
+  test:
+    desc: Run the Go test suite
+    cmds:
+      - go test ./...
+
+  lint:
+    desc: Run golangci-lint on changes since the Go upgrade baseline
+    preconditions:
+      - sh: 'test "v$(golangci-lint version --short)" = "$(cat .golangci-lint-version)"'
+        msg: Install the golangci-lint release listed in .golangci-lint-version and put it on PATH.
+    cmds:
+      # The baseline keeps existing diagnostics out of the CI gate.
+      - golangci-lint run --new-from-rev=81dcd7d73e45136bc0d01802a8ba4685d8a533eb ./...
+
+  vuln:
+    desc: Scan Cayley's Go packages for known vulnerabilities
+    cmds:
+      - go run golang.org/x/vuln/cmd/govulncheck@{{.GOVULNCHECK_VERSION}} ./...
+
+  check:
+    desc: Run tests, lint, and the vulnerability scan
+    cmds:
+      - task: test
+      - task: lint
+      - task: vuln
+
+  run:
+    desc: Serve the Cayley web UI with the sample graph
+    cmds:
+      - go run ./cmd/cayley http -i data/testdata.nq {{.CLI_ARGS}}

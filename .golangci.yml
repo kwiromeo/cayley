@@ -1,0 +1,11 @@
+version: '2'
+
+linters:
+  exclusions:
+    rules:
+      # Keep the two existing vet.sh exceptions.
+      - linters: [govet]
+        text: 'github\.com/cayleygraph/quad\.Quad (struct|composite) literal uses unkeyed fields'
+      - linters: [govet]
+        path: '^graph/memstore/keys\.go$'
+        text: 'method Seek\(k int64\) .* should have signature'

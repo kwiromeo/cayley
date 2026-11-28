@@ -15,13 +15,13 @@
 package gaedatastore
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"math"
 	"net/http"
 	"time"
 
-	"golang.org/x/net/context"
 	"google.golang.org/appengine"
 	"google.golang.org/appengine/datastore"
 
