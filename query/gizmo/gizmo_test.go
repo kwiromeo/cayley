@@ -16,6 +16,7 @@ package gizmo
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"sort"
@@ -844,4 +845,70 @@ func issue718Nodes() []string {
 		nodes = append(nodes, n)
 	}
 	return nodes
+}
+
+func TestSessionReuseAfterIteratorClose(t *testing.T) {
+	ctx := context.Background()
+	s := NewSession(nil)
+	for i, expression := range []string{"2 + 2", "2 + 1"} {
+		it, err := s.Execute(ctx, expression, query.Options{Collation: query.REPL})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !it.Next(ctx) {
+			t.Fatalf("%s returned no result: %v", expression, it.Err())
+		}
+		if want := fmt.Sprintf("=> %d\n", 4-i); it.Result() != want {
+			t.Fatalf("%s returned %q, want %q", expression, it.Result(), want)
+		}
+		if it.Next(ctx) || it.Err() != nil {
+			t.Fatalf("%s did not finish cleanly: %v", expression, it.Err())
+		}
+		if err := it.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestSessionReuseAfterInterrupt(t *testing.T) {
+	for _, mode := range []string{"close", "next context", "execute context"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := context.Background()
+			runCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			s := NewSession(nil)
+			opts := query.Options{Collation: query.REPL}
+			it, err := s.Execute(runCtx, "g.emit(1); for (;;) {}", opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !it.Next(ctx) {
+				t.Fatalf("expected result before interrupt: %v", it.Err())
+			}
+			switch mode {
+			case "next context":
+				nextCtx, cancelNext := context.WithCancel(ctx)
+				cancelNext()
+				if it.Next(nextCtx) || !errors.Is(it.Err(), context.Canceled) {
+					t.Fatalf("Next should stop on cancellation: %v", it.Err())
+				}
+			case "execute context":
+				cancel()
+				if it.Next(ctx) || !errors.Is(it.Err(), context.Canceled) {
+					t.Fatalf("Execute's cancellation should stop Next: %v", it.Err())
+				}
+			}
+			if err := it.Close(); err != nil {
+				t.Fatal(err)
+			}
+			next, err := s.Execute(ctx, "2 + 1", opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer next.Close()
+			if !next.Next(ctx) || next.Result() != "=> 3\n" {
+				t.Fatalf("session could not be reused: result %v, error %v", next.Result(), next.Err())
+			}
+		})
+	}
 }

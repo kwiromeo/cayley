@@ -295,7 +295,7 @@ func (s *Session) Execute(ctx context.Context, qu string, opt query.Options) (qu
 	}
 	s.limit = opt.Limit
 	s.count = 0
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(ctx)
 	s.ctx = ctx
 	s.col = opt.Collation
 	return &results{
@@ -311,35 +311,42 @@ type results struct {
 	ctx    context.Context
 	cancel func()
 
-	running bool
-	errc    chan error
-
-	err error
-	cur *Result
+	done    chan struct{}
+	runErr  error // Published when done is closed.
+	stopped bool
+	err     error
+	cur     *Result
 }
 
 func (it *results) stop(err error) {
 	it.cancel()
-	if !it.running {
+	it.stopped = true
+	if it.done == nil {
 		return
 	}
-	it.s.vm.Interrupt(err)
-	it.running = false
+	select {
+	case <-it.done:
+		// The program already finished, so there is nothing to interrupt.
+	default:
+		it.s.vm.Interrupt(err)
+		<-it.done
+		// The program may have exited just before Interrupt reached it.
+		it.s.vm.ClearInterrupt()
+	}
 }
 
 func (it *results) Next(ctx context.Context) bool {
-	if it.errc == nil {
+	if it.stopped {
+		return false
+	}
+	if it.done == nil {
 		it.s.out = make(chan *Result)
-		it.errc = make(chan error, 1)
-		it.running = true
+		it.done = make(chan struct{})
 		go func() {
-			defer close(it.errc)
+			defer close(it.done)
 			v, err := it.s.run()
-			if err != nil {
-				it.errc <- err
-				return
-			}
-			if !goja.IsNull(v) && !goja.IsUndefined(v) {
+			it.runErr = err
+			if err == nil && !goja.IsNull(v) && !goja.IsUndefined(v) {
 				it.s.send(it.ctx, &Result{Meta: true, Val: v.Export()})
 			}
 		}()
@@ -348,16 +355,17 @@ func (it *results) Next(ctx context.Context) bool {
 	case r := <-it.s.out:
 		it.cur = r
 		return true
-	case err := <-it.errc:
-		if err != nil {
-			it.err = err
-		}
-		return false
+	case <-it.done:
+		it.err = it.runErr
+		it.stop(nil)
 	case <-ctx.Done():
 		it.err = ctx.Err()
 		it.stop(it.err)
-		return false
+	case <-it.ctx.Done():
+		it.err = it.ctx.Err()
+		it.stop(it.err)
 	}
+	return false
 }
 
 func (it *results) Result() interface{} {
