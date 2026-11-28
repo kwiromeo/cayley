@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	henc "encoding/hex"
+	"errors"
 	"fmt"
 	"sort"
 	"sync"
@@ -274,7 +275,8 @@ type kvOp struct {
 var _ hkv.KV = (*kvHook)(nil)
 
 type kvHook struct {
-	db hkv.KV
+	db      hkv.KV
+	scanErr error
 
 	mu  sync.Mutex
 	ops Ops
@@ -377,5 +379,51 @@ func (h txHook) Del(ctx context.Context, k hkv.Key) error {
 }
 
 func (h txHook) Scan(ctx context.Context, opts ...hkv.IteratorOption) hkv.Iterator {
-	return h.tx.Scan(ctx, opts...)
+	it := h.tx.Scan(ctx, opts...)
+	if h.h.scanErr != nil {
+		return &scanErrorIterator{Iterator: it, scanErr: h.h.scanErr}
+	}
+	return it
+}
+
+// Model a backend that reports scan failures through Err and uses Close for cleanup.
+type scanErrorIterator struct {
+	hkv.Iterator
+	scanErr error
+	failed  bool
+}
+
+func (it *scanErrorIterator) Next(ctx context.Context) bool {
+	if it.Iterator.Next(ctx) {
+		return true
+	}
+	it.failed = true
+	return false
+}
+
+func (it *scanErrorIterator) Err() error {
+	if it.failed {
+		return it.scanErr
+	}
+	return it.Iterator.Err()
+}
+
+func TestQuadIteratorScanError(t *testing.T) {
+	ctx := context.Background()
+	hook := &kvHook{db: btree.New()}
+	require.NoError(t, kv.Init(hook, nil))
+	qs, err := kv.New(hook, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, qs.Close()) })
+
+	q := quad.MakeIRI("subject", "predicate", "object", "")
+	require.NoError(t, qs.ApplyDeltas([]graph.Delta{{Quad: q, Action: graph.Add}}, graph.IgnoreOpts{}))
+	ref, err := qs.ValueOf(q.Subject)
+	require.NoError(t, err)
+	hook.scanErr = errors.New("backend scan failed")
+	it := qs.QuadIterator(quad.Subject, ref).Iterate()
+	require.True(t, it.Next(ctx))
+	require.False(t, it.Next(ctx))
+	require.ErrorIs(t, it.Err(), hook.scanErr)
+	require.ErrorIs(t, it.Close(), hook.scanErr)
 }
