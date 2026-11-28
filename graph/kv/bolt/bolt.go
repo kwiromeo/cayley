@@ -15,19 +15,16 @@
 package bolt
 
 import (
-	"os"
-	"path/filepath"
-
-	"github.com/cayleygraph/cayley/clog"
 	"github.com/cayleygraph/cayley/graph"
 	"github.com/cayleygraph/cayley/graph/kv"
+	"github.com/cayleygraph/cayley/graph/kv/bbolt"
 	hkv "github.com/hidal-go/hidalgo/kv"
-	"github.com/hidal-go/hidalgo/kv/bolt"
 )
 
+// Type is the original backend name, now backed by bbolt.
+const Type = "bolt"
+
 func init() {
-	// override implementation; hidalgo expects a path to a database file,
-	// while cayley was using path/index.bolt file previously
 	kv.Register(Type, kv.Registration{
 		NewFunc:      Open,
 		InitFunc:     Create,
@@ -35,46 +32,10 @@ func init() {
 	})
 }
 
-const (
-	Type = bolt.Name
-)
-
-func getBoltFile(cfgpath string) string {
-	return filepath.Join(cfgpath, "indexes.bolt")
-}
-
-func Create(path string, _ graph.Options) (hkv.KV, error) {
-	if path == "" {
-		return nil, kv.ErrEmptyPath
-	}
-	err := os.MkdirAll(path, 0700)
-	if err != nil {
-		return nil, err
-	}
-	db, err := bolt.Open(getBoltFile(path), nil)
-	if err != nil {
-		clog.Errorf("Error: couldn't create Bolt database: %v", err)
-		return nil, err
-	}
-	return db, nil
+func Create(path string, opt graph.Options) (hkv.KV, error) {
+	return bbolt.Create(path, opt)
 }
 
 func Open(path string, opt graph.Options) (hkv.KV, error) {
-	db, err := bolt.Open(getBoltFile(path), nil)
-	if err != nil {
-		clog.Errorf("Error, couldn't open! %v", err)
-		return nil, err
-	}
-	bdb := db.DB()
-	// BoolKey returns false on non-existence. IE, Sync by default.
-	bdb.NoSync, err = opt.BoolKey("nosync", false)
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
-	bdb.NoGrowSync = bdb.NoSync
-	if bdb.NoSync {
-		clog.Infof("Running in nosync mode")
-	}
-	return db, nil
+	return bbolt.Open(path, opt)
 }
