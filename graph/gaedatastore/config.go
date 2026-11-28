@@ -90,15 +90,20 @@ func (c *Config) MarshalJSON() ([]byte, error) {
 type duration time.Duration
 
 // UnmarshalJSON unmarshals a duration according to the following scheme:
-//  * If the element is absent the duration is zero.
-//  * If the element is parsable as a time.Duration, the parsed value is kept.
-//  * If the element is parsable as a number, that number of seconds is kept.
+//   - If the element is absent the duration is zero.
+//   - If the element is parsable as a time.Duration, the parsed value is kept.
+//   - If the element is parsable as a number, that number of seconds is kept.
 func (d *duration) UnmarshalJSON(data []byte) error {
 	if len(data) == 0 {
 		*d = 0
 		return nil
 	}
 	text := string(data)
+	if data[0] == '"' {
+		if err := json.Unmarshal(data, &text); err != nil {
+			return err
+		}
+	}
 	t, err := time.ParseDuration(text)
 	if err == nil {
 		*d = duration(t)
@@ -116,8 +121,8 @@ func (d *duration) UnmarshalJSON(data []byte) error {
 	return err
 }
 
-func (d *duration) MarshalJSON() ([]byte, error) {
-	return []byte(fmt.Sprintf("%q", *d)), nil
+func (d duration) MarshalJSON() ([]byte, error) {
+	return json.Marshal(time.Duration(d).String())
 }
 
 // LoadConf reads a JSON-encoded config contained in the given file. A zero value

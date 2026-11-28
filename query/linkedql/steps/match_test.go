@@ -3,6 +3,7 @@ package steps
 import (
 	"testing"
 
+	"github.com/cayleygraph/cayley/query/linkedql"
 	"github.com/cayleygraph/cayley/query/path"
 	"github.com/cayleygraph/quad"
 	"github.com/cayleygraph/quad/voc"
@@ -84,6 +85,18 @@ var patternTestCases = []struct {
 			).
 			Back(""),
 	},
+}
+
+func TestPropertyStepBuildPath(t *testing.T) {
+	namespaces := &voc.Namespaces{}
+	step := &Match{Pattern: linkedql.GraphPattern{"@id": string(alice)}}
+	expected, err := step.BuildPath(nil, namespaces)
+	require.NoError(t, err)
+
+	property := linkedql.PropertyStep{PathStep: step}
+	actual, err := property.BuildPath(nil, namespaces)
+	require.NoError(t, err)
+	require.Equal(t, expected.Shape(), actual.Shape())
 }
 
 func TestBuildPath(t *testing.T) {

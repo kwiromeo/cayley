@@ -6,6 +6,14 @@ Join our community on [discourse.cayley.io](https://discourse.cayley.io) or othe
 
 ## Simply building Cayley
 
+Install the Go version declared in `go.mod` and [Task v3](https://taskfile.dev/docs/installation).
+Run `task build` to build the Cayley CLI, `task check` to run the tests, linter, and vulnerability scan, or `task --list` to see the individual commands.
+For `task lint` and `task check`, [install golangci-lint](https://golangci-lint.run/docs/welcome/install/local/) at the version listed in `.golangci-lint-version`.
+`task lint` uses Git history to check for new lint findings since the Go migration baseline. Run `golangci-lint run ./...` for a full audit.
+
+Run `task run` to serve the bundled sample graph at <http://127.0.0.1:64210>.
+Pass Cayley HTTP flags after `--`, for example `task run -- --host=127.0.0.1:64211`.
+
 Follow the instructions for running Cayley locally:
 
 ```text
