@@ -42,6 +42,7 @@ type Registration struct {
 	RunTx               func(tx *sql.Tx, nodes []graphlog.NodeUpdate, quads []graphlog.QuadUpdate, opts graph.IgnoreOpts) error
 	TxRetry             func(tx *sql.Tx, stmts func() error) error
 	NoSchemaChangesInTx bool
+	NodeLookupBatchSize int // Maximum hashes per lookup statement. Zero uses individual lookups.
 }
 
 func (r Registration) nodesTable() string {

@@ -28,7 +28,7 @@ import (
 
 func init() {
 	// override implementation; hidalgo expects a path to a database file,
-	// while cayley was using path/index.bolt file previously
+	// while cayley was using path/indexes.bolt file previously
 	kv.Register(Type, kv.Registration{
 		NewFunc:      Open,
 		InitFunc:     Create,
@@ -54,7 +54,7 @@ func Create(path string, _ graph.Options) (hkv.KV, error) {
 	}
 	db, err := bolt.Open(getBoltFile(path), nil)
 	if err != nil {
-		clog.Errorf("Error: couldn't create Bolt database: %v", err)
+		clog.Errorf("Error: couldn't create bbolt database: %v", err)
 		return nil, err
 	}
 	return db, nil

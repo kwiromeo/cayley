@@ -31,7 +31,7 @@ Determines the type of the underlying database. Options include:
 
 * `btree`: An in-memory store, used mostly to quickly verify KV backend functionality.
 * `leveldb`: A persistent on-disk store backed by [LevelDB](https://github.com/google/leveldb).
-* `bolt`: Stores the graph data on-disk in a [Bolt](https://github.com/boltdb/bolt) file. Uses more disk space and memory than LevelDB for smaller stores, but is often faster to write to and comparable for large ones, with faster average query times.
+* `bolt` and `bbolt`: Store graph data on disk in an `indexes.bolt` file using [bbolt](https://github.com/etcd-io/bbolt). Both names open existing Cayley Bolt databases in place.
 
 **NoSQL backends**
 

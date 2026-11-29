@@ -43,12 +43,12 @@ func New(size int) *Cache {
 }
 
 func (lru *Cache) Put(key string, value interface{}) {
-	if _, ok := lru.Get(key); ok {
-		return
-	}
-
 	lru.mu.Lock()
 	defer lru.mu.Unlock()
+	if element, ok := lru.cache[key]; ok {
+		lru.priority.MoveToFront(element)
+		return
+	}
 	if len(lru.cache) == lru.maxSize {
 		last := lru.priority.Remove(lru.priority.Back())
 		delete(lru.cache, last.(kv).key)

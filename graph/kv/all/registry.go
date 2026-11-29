@@ -1,25 +1,25 @@
-package kv
+package all
 
 import (
 	"strings"
 
-	"github.com/hidal-go/hidalgo/kv"
+	hkv "github.com/hidal-go/hidalgo/kv"
 
 	"github.com/cayleygraph/cayley/graph"
+	"github.com/cayleygraph/cayley/graph/kv"
 )
 
 func init() {
-	for _, r := range kv.List() {
+	for _, r := range hkv.List() {
 		switch r.Name {
 		case "bolt", "bbolt":
-			continue // legacy: register manually; see comments in the bolt package
+			continue // Cayley registers both names with its directory-based path convention.
 		}
-		r := r
-		reg := Registration{
-			InitFunc: func(s string, options graph.Options) (kv.KV, error) {
+		reg := kv.Registration{
+			InitFunc: func(s string, options graph.Options) (hkv.KV, error) {
 				return r.OpenPath(s)
 			},
-			NewFunc: func(s string, options graph.Options) (kv.KV, error) {
+			NewFunc: func(s string, options graph.Options) (hkv.KV, error) {
 				return r.OpenPath(s)
 			},
 			IsPersistent: !r.Volatile,
@@ -30,6 +30,6 @@ func init() {
 		if strings.HasPrefix(name, "flat.") && !graph.IsRegistered(name[5:]) {
 			name = name[5:]
 		}
-		Register(name, reg)
+		kv.Register(name, reg)
 	}
 }

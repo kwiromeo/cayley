@@ -37,7 +37,11 @@ func init() {
 				return conn.RegisterFunc("regexp", regex, true)
 			},
 		})
-	csql.Register(Type, csql.Registration{
+	csql.Register(Type, registration())
+}
+
+func registration() csql.Registration {
+	return csql.Registration{
 		Driver:               "sqlite3-regexp",
 		HashType:             fmt.Sprintf(`BINARY(%d)`, quad.HashSize),
 		BytesType:            `BLOB`,
@@ -46,12 +50,13 @@ func init() {
 		QueryDialect:         QueryDialect,
 		NoOffsetWithoutLimit: true,
 		NoForeignKeys:        true,
+		NodeLookupBatchSize:  128,
 		Error: func(err error) error {
 			return err
 		},
 		Estimated: nil,
 		RunTx:     runTxSqlite,
-	})
+	}
 }
 
 func runTxSqlite(tx *sql.Tx, nodes []graphlog.NodeUpdate, quads []graphlog.QuadUpdate, opts graph.IgnoreOpts) error {

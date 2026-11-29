@@ -123,14 +123,21 @@ func (qs *QuadStore) newQuadIteratorNext(ind QuadIndex, vals []uint64) *quadIter
 func (it *quadIteratorNext) TagResults(dst map[string]graph.Ref) {}
 
 func (it *quadIteratorNext) Close() error {
+	it.done = true
 	if it.it != nil {
+		// The backend can report scan failures separately from cleanup failures.
+		if err := it.it.Err(); err != nil && it.err == nil {
+			it.err = err
+		}
 		if err := it.it.Close(); err != nil && it.err == nil {
 			it.err = err
 		}
+		it.it = nil
+	}
+	if it.tx != nil {
 		if err := it.tx.Close(); err != nil && it.err == nil {
 			it.err = err
 		}
-		it.it = nil
 		it.tx = nil
 	}
 	return it.err
@@ -169,8 +176,9 @@ func (it *quadIteratorNext) Next(ctx context.Context) bool {
 			return false
 		}
 		it.it = it.tx.Scan(ctx, options.WithPrefixKV(it.ind.Key(it.vals)))
-		if err := it.Err(); err != nil {
+		if err := it.it.Err(); err != nil {
 			it.err = err
+			_ = it.Close()
 			return false
 		}
 	}
@@ -181,8 +189,7 @@ func (it *quadIteratorNext) Next(ctx context.Context) bool {
 				it.ids = nil
 				it.buf = nil
 				if !it.it.Next(ctx) {
-					it.Close()
-					it.done = true
+					_ = it.Close()
 					return false
 				}
 				it.ids, it.err = decodeIndex(it.it.Val())
